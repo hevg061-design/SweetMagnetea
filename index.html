@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Katalog & Order - Toko Kuliner</title>
+  <style>
+    :root { --bg:#0f172a; --card:#1e293b; --text:#f8fafc; --muted:#94a3b8; --accent:#22c55e; --border:#334155; }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); }
+    header { padding:16px 20px; border-bottom:1px solid var(--border); background:#0b1220; position:sticky; top:0; z-index:10; display:flex; justify-content:space-between; align-items:center; gap:12px; }
+    .btn { background:var(--accent); color:#052e16; border:none; padding:10px 16px; border-radius:8px; font-weight:700; cursor:pointer; }
+    .btn.secondary { background:#334155; color:var(--text); padding:7px 12px; }
+    .container { max-width:1100px; margin:0 auto; padding:20px; }
+    .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(230px, 1fr)); gap:14px; }
+    .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:14px; }
+    .card img { width:100%; aspect-ratio:1/1; height:auto; object-fit:contain; object-position:center; padding:8px; border-radius:8px; background:#0f172a; display:block; }
+    .img-placeholder { width:100%; aspect-ratio:1/1; border-radius:8px; background:#0f172a; display:flex; align-items:center; justify-content:center; }
+    input, textarea { width:100%; padding:9px 10px; border-radius:8px; border:1px solid var(--border); background:#0f172a; color:var(--text); margin-top:6px; margin-bottom:12px; }
+    .row { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+    .muted { color:var(--muted); font-size:13px; }
+    @media (max-width:640px) { .row { grid-template-columns:1fr; } }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <strong>Warung / Toko Kuliner</strong>
+      <div class="muted">Katalog Resmi & Pemesanan WhatsApp</div>
+    </div>
+    <button class="btn secondary" onclick="loadMenus()">Refresh Menu</button>
+  </header>
+
+  <main class="container">
+    <h2>Pilih Menu</h2>
+    <div class="grid" id="menuGrid"><div class="muted">Memuat katalog...</div></div>
+
+    <div class="card" style="margin-top:20px;">
+      <h3>Form Pesanan</h3>
+      <div class="row">
+        <div><label>Nama Pembeli</label><input id="buyerName" placeholder="Contoh: Budi" /></div>
+        <div><label>No. HP / WA Pembeli</label><input id="buyerPhone" placeholder="Contoh: 081234567890" /></div>
+      </div>
+      <label>Alamat Pengiriman (Diantar ke)</label>
+      <textarea id="buyerAddress" rows="2" placeholder="Jalan, nomor rumah, patokan..."></textarea>
+      <div class="row">
+        <div><label>Ongkir (Rp)</label><input id="shippingCost" type="number" value="10000" min="0" oninput="renderSummary()" /></div>
+        <div><label>Catatan</label><input id="orderNote" placeholder="Contoh: jangan terlalu manis" /></div>
+      </div>
+      <div id="cartSummary" style="margin-bottom:12px;"></div>
+      <button class="btn" id="submitBtn" onclick="submitOrderWA()">Kirim Pesanan ke WA</button>
+    </div>
+  </main>
+
+  <script>
+    const SELLER_WA = "6281234567890";
+    const GAS_URL = "https://script.google.com/macros/s/AKfycby4VpXzR99L0RD4PyJweXH-GI1FyZkAoGOAr-BRfOEqiw24Ia_oL_k3QFQ60o4MWeQ8ww/exec";
+
+    let menus = [];
+    let cart = {};
+    const fmt = n => "Rp " + Number(n || 0).toLocaleString("id-ID");
+
+    async function loadMenus() {
+      try {
+        const res = await fetch(`${GAS_URL}?action=menus`);
+        const data = await res.json();
+        if (!data.ok) throw new Error(data.error || "Gagal ambil menu");
+        menus = data.menus || [];
+        renderMenus();
+      } catch (err) {
+        document.getElementById("menuGrid").innerHTML = `<div class="muted">Gagal memuat katalog: ${err.message}</div>`;
+      }
+    }
+
+    function renderMenus() {
+      const el = document.getElementById("menuGrid");
+      el.innerHTML = menus.map(m => {
+        const qty = cart[m.id] || 0;
+        return `
+          <div class="card">
+            ${m.img ? `<img src="${m.img}" alt="${m.name}" />` : `<div class="img-placeholder muted">Tanpa Foto</div>`}
+            <h4 style="margin:10px 0 4px;">${m.name}</h4>
+            <div class="muted">${fmt(m.price)}</div>
+            <div style="display:flex;gap:8px;align-items:center;margin-top:10px;">
+              <button class="btn secondary" onclick="changeQty(${m.id}, -1)">-</button>
+              <strong>${qty}</strong>
+              <button class="btn" onclick="changeQty(${m.id}, 1)">+</button>
+            </div>
+          </div>`;
+      }).join("") || `<div class="muted">Belum ada menu aktif.</div>`;
+      renderSummary();
+    }
+
+    function changeQty(id, delta) {
+      cart[id] = Math.max(0, (cart[id] || 0) + delta);
+      if (!cart[id]) delete cart[id];
+      renderMenus();
+    }
+
+    function renderSummary() {
+      let subtotal = 0;
+      const items = [];
+      for (const m of menus) {
+        const q = cart[m.id] || 0;
+        if (q > 0) { subtotal += q * m.price; items.push(`${m.name} x${q}`); }
+      }
+      const ship = Number(document.getElementById("shippingCost").value || 0);
+      document.getElementById("cartSummary").innerHTML =
+        `<div>Item: <strong>${items.length ? items.join(", ") : "Belum ada"}</strong></div>
+         <div>Subtotal: ${fmt(subtotal)} | Ongkir: ${fmt(ship)} | <strong>Total: ${fmt(subtotal + ship)}</strong></div>`;
+    }
+
+    async function submitOrderWA() {
+      const name = document.getElementById("buyerName").value.trim();
+      const phone = document.getElementById("buyerPhone").value.trim();
+      const address = document.getElementById("buyerAddress").value.trim();
+      const note = document.getElementById("orderNote").value.trim();
+      const ship = Number(document.getElementById("shippingCost").value || 0);
+
+      const items = menus.filter(m => cart[m.id] > 0).map(m => ({ name: m.name, qty: cart[m.id], price: m.price }));
+      if (!items.length) return alert("Pilih minimal 1 menu.");
+      if (!name || !phone || !address) return alert("Lengkapi nama, no WA, dan alamat kirim.");
+
+      const subtotal = items.reduce((s, i) => s + i.qty * i.price, 0);
+      const total = subtotal + ship;
+      const btn = document.getElementById("submitBtn");
+      btn.disabled = true;
+
+      try {
+        const res = await fetch(GAS_URL, {
+          method: "POST",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify({
+            action: "create_order",
+            order: {
+              id: Date.now(),
+              time_label: new Date().toLocaleString("id-ID"),
+              buyer_name: name,
+              buyer_phone: phone,
+              buyer_address: address,
+              note,
+              shipping_cost: ship,
+              subtotal,
+              total,
+              items,
+              status: "Baru"
+            }
+          })
+        });
+        const data = await res.json();
+        if (!data.ok) throw new Error(data.error || "Gagal simpan order");
+
+        const text = [
+          "Halo kak, mau pesan:",
+          ...items.map(i => `- ${i.name} x${i.qty} (${fmt(i.qty * i.price)})`),
+          `Ongkir: ${fmt(ship)}`,
+          `Total: ${fmt(total)}`,
+          `Nama: ${name}`,
+          `No WA: ${phone}`,
+          `Diantar ke: ${address}`,
+          note ? `Catatan: ${note}` : ""
+        ].filter(Boolean).join("%0A");
+
+        cart = {};
+        renderMenus();
+        window.open(`https://wa.me/${SELLER_WA}?text=${text}`, "_blank");
+      } catch (err) {
+        alert("Gagal mencatat order: " + err.message);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    loadMenus();
+  </script>
+</body>
+</html>
